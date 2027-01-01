@@ -19,7 +19,7 @@
   // casuali
   if($test$plusargs("corto")) begin r4=47; r5=2; r6=8; r7=40; vmin=-3; end
   v60=(which==9); repeat(10) @(posedge c40); rst=1; clr; m(0);
-  if($test$plusargs("pos")) begin p(0,7,7); p(0,-8,vmin); p(-8,0,0); p(-8,7,2); p(3,3,-3); p(7,0,0); p(7,7,7); p(7,-8,vmin); p(-8,-8,0); p(4,-5,1); end
+  if($test$plusargs("pos")) begin p(0,7,7); p(0,-8,vmin); p(-8,0,0); p(-8,7,2); p(3,3,-3); p(7,0,0); p(7,7,7); p(7,-8,vmin); p(-8,-8,0); p(4,-5,1); if(!hf) begin p(-24,0,0); p(-24,7,2); p(-24,-8,vmin); p(-16,3,-1); end end
   else if(which==13) begin m(-8); m(-3); m(4); m(7); end
-  else all(which==9?-4:-8,7,1);
+  else all(which==9?-4:hf?-8:-24,7,1);
   $display("ERRORI %0d",errs); $finish; end

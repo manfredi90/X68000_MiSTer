@@ -2,8 +2,8 @@
 module tb;
  int errs=0;
  reg c50=0,c40=0,c80=0; always #10000 c50=~c50; always #12500 c40=~c40; always #6250 c80=~c80;
- reg rst=0; reg [1:0] hd=2,vd=1; reg hrl=0,hf=1; reg [7:0] r0,r1,r2,r3; reg [9:0] r4,r5,r6,r7; reg v60=0; reg signed [3:0] w=0,hp=0,vp=0; reg box=0;
- wire pclk,ready; wire [3:0] am,pm; wire [18:0] ar,pr;
+ reg rst=0; reg [1:0] hd=2,vd=1; reg hrl=0,hf=1; reg [7:0] r0,r1,r2,r3; reg [9:0] r4,r5,r6,r7; reg v60=0; reg signed [5:0] w=0; reg signed [3:0] hp=0,vp=0; reg box=0;
+ wire pclk,ready; wire [3:0] am,pm; wire [19:0] ar,pr;
  x68k_video_clock vc(.refclk(c50),.mgmt_clk(c40),.reset_n(rst),.mode(pm),.v60(v60),.ratio(pr),.clk_video(pclk),.ready(ready),.active_mode(am),.active_ratio(ar));
  wire hs,vs,hr,vr,hrb,vrb,ce,hc,vps,lsel,f1; wire [9:0] la; wire [5:0] R,G,B; reg [15:0] ld;
  always @(posedge pclk) ld<={la[9:0]^10'h155,la[5:0]};
@@ -49,7 +49,7 @@ module tb;
   if(r!="") errs++;
   $display("%-22s w%3d clk %7.3f MHz | riga %8.4f us (%5.3f kHz) quadro %7.3f Hz | sync %5.2f us | pixel %4d/%4d | larghezza %6.2f%% centro %5.2f%%%s",nm,ww,1e6/vc.pll_inst.per,lmax/1e6,1e9/lmax,2e12/(fper+fper1),hsw/1e6,pmin,lcmin,100.0*actL/A0,100.0*(cen-C0)/L0,r==""?"":{"  <<<",r});
  end endtask
- real gw; task g; begin gw=100.0*actL/A0; if(gw>115||gw<87) begin errs++; $display("   <<< LARGHEZZA %.1f",gw); end end endtask
+ real gw; task g; begin gw=100.0*actL/A0; if(gw>115||gw<71) begin errs++; $display("   <<< LARGHEZZA %.1f",gw); end end endtask
  task cfg(string n,int h,v,d,f,a0,a1,a2,a3,a4,a5,a6,a7); begin nm=n; hd=h;vd=v;hrl=d;hf=f;r0=a0;r1=a1;r2=a2;r3=a3;r4=a4;r5=a5;r6=a6;r7=a7; end endtask
  task p(int ww,hh,vv); string r; real a,b; begin w=ww; hp=hh; vp=vv; waitf(1); waitf(5); clr; waitf(2); r="";
   if(lmax-lmin>50||lmin<L0-50||lmax>L0+50) r={r," RIGA"}; if((fper+fper1)/2<F0-2000||(fper+fper1)/2>F0+2000) r={r," QUADRO"};

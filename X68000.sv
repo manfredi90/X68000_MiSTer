@@ -100,7 +100,7 @@ parameter CONF_STR = {
 	"P6,CRT Adjust;",
 	"P6-;",
 	"P6-,15 kHz modes:;",
-	"P6O[81:78],H Width,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
+	"P6O[106:102],H Width,0,+1,+2,+3,+4,+5,+6,+7,-24,-23,-22,-21,-20,-19,-18,-17,-16,-15,-14,-13,-12,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1;",
 	"P6O[85:82],H Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
 	"P6O[89:86],V Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
 	"P6-;",
@@ -159,7 +159,7 @@ wire clk_scan, scan_ready, scan_reset_n;
 wire [3:0] scan_mode;
 wire video_31k;
 wire [3:0] rt_mode;
-wire [18:0] rt_ratio, scan_ratio;
+wire [19:0] rt_ratio, scan_ratio;
 
 pll pll
 (
@@ -705,11 +705,12 @@ wire [1:0] fddwait = status[48:47];
 wire [1:0] vid_mode = status[70:69];
 
 // 60fps already has a faster video clock: a narrower picture stops where it reaches 80 MHz
-wire signed [3:0] crt_hsize = video_31k ? status[93:90]  : status[81:78];
+// 0 to 7, then -24 to -1
+wire signed [5:0] crt_hsize = video_31k ? {{2{status[93]}}, status[93:90]} : {|status[106:105], status[106:102]};
 wire signed [3:0] crt_hpos  = video_31k ? status[97:94]  : status[85:82];
 wire signed [3:0] crt_vpos  = video_31k ? status[101:98] : status[89:86];
 wire crt_60fps = status[33] & rt_mode[2] & ~&rt_mode[1:0];
-wire [3:0] crt_width = (crt_60fps && crt_hsize < -4'sd4) ? 4'b1100 : crt_hsize;
+wire [5:0] crt_width = (crt_60fps && crt_hsize < -6'sd4) ? -6'sd4 : crt_hsize;
 
 assign CLK_VIDEO = clk_scan;
 assign AUDIO_S = 1;

@@ -10,5 +10,5 @@ module pll_cfg(input mgmt_clk,mgmt_reset,mgmt_read, output [31:0] mgmt_readdata,
   reg [31:0] m,c,k; real p=12500.0; assign reconfig_to_pll=$realtobits(p); int mi,ci; real f;
   function int cnt(input [31:0] w); cnt=w[15:8]+w[7:0]; if(w[17]!=(w[15:8]!=w[7:0]) || (w[15:8]-w[7:0])>1) begin $display("PLL: contatore sbagliato %h",w); tb.errs++; end endfunction
   always @(posedge mgmt_clk) if(mgmt_write) case(mgmt_address) 4:m<=mgmt_writedata; 5:c<=mgmt_writedata; 7:k<=mgmt_writedata;
-   2: begin mi=cnt(m); ci=cnt(c); f=mi+real'(k)/4294967296.0; p=1.0e6*ci/(50.0*f); if(50.0*f<300||50.0*f>800) begin $display("PLL: VCO %f",100*f); tb.errs++; end end endcase
+   2: begin mi=cnt(m); ci=cnt(c); f=mi+real'(k)/4294967296.0; p=1.0e6*ci/(50.0*f); if(50.0*f<300||50.0*f>760) begin $display("PLL: VCO %f",100*f); tb.errs++; end end endcase
 endmodule

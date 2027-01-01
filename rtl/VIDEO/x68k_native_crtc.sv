@@ -3,9 +3,9 @@ module x68k_native_crtc
 	input               gclk,
     input               config_clk, pclk, scan_ready,
     input [3:0]         active_mode,
-    input signed [3:0]  width,
-    input [18:0]        active_ratio,
-    output [18:0]       pix_ratio,
+    input signed [5:0]  width,
+    input [19:0]        active_ratio,
+    output [19:0]       pix_ratio,
     output              scan_LRAMSEL,
     output              render_hblank, render_vblank, render_reset_n,
     output              scan_reset_n,
@@ -91,15 +91,15 @@ module x68k_native_crtc
         .config_out(prepared_config), .window_out(prepared_window), .valid(prepared_valid));
     wire [95:0] sized_config;
     wire [51:0] sized_window;
-    wire [62:0] raster, c_raster;
-    wire [18:0] c_ratio;
+    wire [65:0] raster, c_raster;
+    wire [19:0] c_ratio;
     wire sized_valid;
     x68k_video_width width_calc (
         .clk(config_clk), .reset_n(prepared_valid), .width(width),
         .config_in(prepared_config), .window_in(prepared_window),
         .config_out(sized_config), .window_out(sized_window),
         .raster(raster), .ratio(pix_ratio), .valid(sized_valid));
-    x68k_video_snapshot #(.WIDTH(230)) config_cdc (
+    x68k_video_snapshot #(.WIDTH(234)) config_cdc (
         .src_clk(config_clk), .dst_clk(pclk), .reset_n(rstn && sized_valid),
         .in_data({sized_config, sized_window, raster, pix_ratio}),
         .out_data({c_HMODE, c_VMODE, c_HRL, c_hfreq, c_htotal, c_hsynl, c_hvbgn, c_hvend, c_vtotal, c_vsynl, c_vvbgn, c_vvend, c_hadj, c_rintl, c_window, c_raster, c_ratio}), .valid(cfg_valid));

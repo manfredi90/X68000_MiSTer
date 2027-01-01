@@ -2,11 +2,11 @@ module x68k_video_clock (
     input refclk, mgmt_clk, reset_n,
     input [3:0] mode,
     input v60,
-    input [18:0] ratio,                // {characters per line, pixels removed}, 0: native
+    input [19:0] ratio,                // {characters per line, pixels removed}, 0: native
     output clk_video,
     output reg ready = 0,
     output reg [3:0] active_mode = 0,
-    output reg [18:0] active_ratio = 0
+    output reg [19:0] active_ratio = 0
 );
     wire [63:0] to_pll, from_pll;
     wire locked, waitrequest;
@@ -27,7 +27,7 @@ module x68k_video_clock (
         else if (!m[2]) family = 2'd1;
         else family = boost ? 2'd3 : 2'd0;
     endfunction
-    reg [23:0] candidate = 0, applied = 0;
+    reg [24:0] candidate = 0, applied = 0;
     reg [5:0] quiet = 0;
     reg [1:0] target = 0;
     reg [2:0] state = 0;
@@ -35,7 +35,7 @@ module x68k_video_clock (
     (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS", preserve *) reg [1:0] lock_sync = 0;
     reg valid = 0;
     localparam [2:0] IDLE=0, WRITE_M=1, WRITE_C=2, WRITE_K=3, START=4, GAP=5, SETTLE=6, CALC=7;
-    wire [23:0] request = {v60, mode, ratio};
+    wire [24:0] request = {v60, mode, ratio};
     assign write = state >= WRITE_M && state <= START;
     assign address = state == WRITE_M ? 6'd4 : state == WRITE_C ? 6'd5 :
                      state == WRITE_K ? 6'd7 : 6'd2;
@@ -54,26 +54,27 @@ module x68k_video_clock (
 
     // multiplier * (pixels / native pixels): 12 steps to multiply, 48 to divide
     reg  [47:0] acc;
-    reg  [35:0] mul, scaled;
+    reg  [35:0] mul;
+    reg  [36:0] scaled;
     reg  [11:0] pixels, rem;
     reg   [6:0] step;
-    wire  [8:0] chars = applied[18:10];
+    wire  [8:0] chars = applied[19:11];
     wire [11:0] native = {chars, 3'd0};
     wire [12:0] trial = {rem, acc[47]};
     wire        fits = trial >= {1'b0, native};
-    // the PLL wants a fraction between 0.05 and 0.95: if it is not, the output divider
-    // and the multiplier go up or down together
+    // the PLL wants a fraction between 0.05 and 0.95, and the VCO below 1500 MHz: if they are
+    // not, the output divider and the multiplier go up by one, or down, together
     wire        by16 = target == 1;
-    wire [35:0] part = by16 ? scaled >> 4 : scaled >> 3;
-    wire [35:0] up = scaled + part, down = scaled - part;
-    function automatic good(input [35:0] m);
-        good = m[31:24] >= 8'd13 && m[31:24] < 8'd243;
-    endfunction
-    reg  [35:0] m_final;
+    reg  [36:0] part, m_try;
+    reg   [4:0] c_try;
+    wire        slow = m_try[36:32] < 5'd15;
+    wire        good = slow && m_try[31:24] >= 8'd13 && m_try[31:24] < 8'd243;
+    reg  [36:0] m_final;
     reg   [4:0] c_final;
+    reg         found;              // the first with a VCO slow enough, kept if none is good
     wire  [4:0] c_native = by16 ? 5'd16 : 5'd8;
 
-    assign data = state == WRITE_M ? counter({1'b0, m_final[35:32]}) :
+    assign data = state == WRITE_M ? counter(m_final[36:32]) :
                   state == WRITE_C ? counter(c_final) :
                   state == WRITE_K ? m_final[31:0] : 32'd0;
 
@@ -120,7 +121,7 @@ module x68k_video_clock (
                         rem <= 0;
                         mul <= multiplier(target);
                         scaled <= multiplier(target);
-                        pixels <= native - {{2{applied[9]}}, applied[9:0]};
+                        pixels <= native - {applied[10], applied[10:0]};
                     end else if (step <= 12) begin
                         acc <= {acc[46:0], 1'b0} + (pixels[11] ? mul : 36'd0);
                         pixels <= {pixels[10:0], 1'b0};
@@ -128,19 +129,24 @@ module x68k_video_clock (
                         acc <= {acc[46:0], fits};
                         rem <= 12'(fits ? trial - native : trial);
                     end else if (step == 61) begin
-                        if (|applied[18:0]) scaled <= acc[35:0];
+                        if (|applied[19:0]) scaled <= acc[36:0];
+                    end else if (step == 62) begin
+                        part <= by16 ? scaled >> 4 : scaled >> 3;
+                        m_try <= scaled;
+                        c_try <= c_native;
+                        m_final <= scaled;
+                        c_final <= c_native;
+                        found <= 0;
+                        if (!(|applied[19:0])) state <= WRITE_M;
                     end else begin
-                        if (!(|applied[18:0]) || good(scaled) || !(good(up) || good(down))) begin
-                            m_final <= scaled;
-                            c_final <= c_native;
-                        end else if (good(up)) begin
-                            m_final <= up;
-                            c_final <= c_native + 1'd1;
-                        end else begin
-                            m_final <= down;
-                            c_final <= c_native - 1'd1;
+                        if (good || (slow && !found)) begin
+                            found <= 1;
+                            m_final <= m_try;
+                            c_final <= c_try;
                         end
-                        state <= WRITE_M;
+                        if (good || step == 69) state <= WRITE_M;
+                        m_try <= (step == 63) ? scaled + part : (step == 64) ? scaled - part : m_try - part;
+                        c_try <= (step == 63) ? c_native + 1'd1 : (step == 64) ? c_native - 1'd1 : c_try - 1'd1;
                     end
                 end
                 WRITE_M, WRITE_C, WRITE_K, START:
