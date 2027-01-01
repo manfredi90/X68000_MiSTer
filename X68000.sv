@@ -97,6 +97,17 @@ parameter CONF_STR = {
 	"P4O[70:69],Video Mode,Stretch,Native;,;",
 	"P4O[77],15 kHz line doubler,Off,On;",
 	"P4O45,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"P6,CRT Adjust;",
+	"P6-;",
+	"P6-,15 kHz modes:;",
+	"P6O[81:78],H Width,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
+	"P6O[85:82],H Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
+	"P6O[89:86],V Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
+	"P6-;",
+	"P6-,24 and 31 kHz modes:;",
+	"P6O[93:90],H Width,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
+	"P6O[97:94],H Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
+	"P6O[101:98],V Position,0,+1,+2,+3,+4,+5,+6,+7,-8,-7,-6,-5,-4,-3,-2,-1;",
 	"h1P5,MT32-pi;",
 	"h1P5-;",
 	"h1P5OI,Use MT32-pi,Yes,No;",
@@ -146,6 +157,9 @@ wire clk_vid = clk_ram;
 wire pll_locked;
 wire clk_scan, scan_ready, scan_reset_n;
 wire [3:0] scan_mode;
+wire video_31k;
+wire [3:0] rt_mode;
+wire [18:0] rt_ratio, scan_ratio;
 
 pll pll
 (
@@ -159,8 +173,8 @@ pll pll
 
 x68k_video_clock video_clock (
     .refclk(CLK_50M), .mgmt_clk(clk_sys), .reset_n(pll_locked),
-    .mode(rt_mode), .v60(status[33]), .clk_video(clk_scan),
-    .ready(scan_ready), .active_mode(scan_mode)
+    .mode(rt_mode), .v60(status[33]), .ratio(rt_ratio), .clk_video(clk_scan),
+    .ready(scan_ready), .active_mode(scan_mode), .active_ratio(scan_ratio)
 );
 
 // Video oscillators
@@ -690,6 +704,13 @@ end
 wire [1:0] fddwait = status[48:47];
 wire [1:0] vid_mode = status[70:69];
 
+// 60fps already has a faster video clock: a narrower picture stops where it reaches 80 MHz
+wire signed [3:0] crt_hsize = video_31k ? status[93:90]  : status[81:78];
+wire signed [3:0] crt_hpos  = video_31k ? status[97:94]  : status[85:82];
+wire signed [3:0] crt_vpos  = video_31k ? status[101:98] : status[89:86];
+wire crt_60fps = status[33] & rt_mode[2] & ~&rt_mode[1:0];
+wire [3:0] crt_width = (crt_60fps && crt_hsize < -4'sd4) ? 4'b1100 : crt_hsize;
+
 assign CLK_VIDEO = clk_scan;
 assign AUDIO_S = 1;
 
@@ -697,7 +718,6 @@ wire disk_led;
 
 wire [7:0] red, green, blue;
 wire HBlank, VBlank, HSync, VSync, ce_pix, vid_de;
-wire video_31k;
 
 wire snd_clockmode;
 reg sys_ce;
@@ -748,6 +768,7 @@ X68K_top X68K_top
 	.sysclk     (clk_sys),
 	.vidclk     (clk_vid),
     .scanclk(clk_scan), .scan_ready(scan_ready), .scan_mode(scan_mode),
+    .scan_width(crt_width), .scan_ratio(scan_ratio), .pVideoRatio(rt_ratio),
     .scan_reset_out(scan_reset_n),
 	.fdcclk     (clk_sys),
 	.sndclk     (clk_sys),
@@ -936,9 +957,21 @@ wire [7:0] vm_r, vm_g, vm_b;
 wire vm_hs, vm_vs;
 wire [21:0] vm_gamma_bus;
 wire rt_tick = ce_pix;
-wire [3:0] rt_mode;
 wire [7:0] rt_r = r_mt, rt_g = g_mt, rt_b = b_mt;
-wire rt_hs = HSync, rt_vs = VSync, rt_hb = HBlank, rt_vb = VBlank;
+wire rt_hs, rt_vs, rt_hb = HBlank, rt_vb = VBlank;
+crt_pos #(16) crt_pos
+(
+	.clk(clk_scan),
+	.enable(1'b1),
+	.hpos(crt_hpos),
+	.vpos(crt_vpos),
+	.hs_in(HSync),
+	.vs_in(VSync),
+	.hbl(HBlank),
+	.vbl(VBlank),
+	.hs_out(rt_hs),
+	.vs_out(rt_vs)
+);
 wire sd_enable = status[77] & ~video_31k;
 wire sd_ce, sd_hs, sd_vs, sd_hb, sd_vb;
 wire [7:0] sd_r, sd_g, sd_b;

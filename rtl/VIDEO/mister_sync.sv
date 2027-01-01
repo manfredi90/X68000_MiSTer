@@ -60,7 +60,10 @@ module mister_sync #(parameter PRECOMPUTED_WINDOW = 0)
 	input               ext_pix_en,
 	input               ext_pix_ce,
 	output [3:0]        pix_mode,
-	output              pix_dyn
+	output              pix_dyn,
+	output [7:0]        hchar,
+	output              line_end,
+	input               second_half
 );
 	logic [9:0] VCOUNT;
 	logic [7:0] HUCOUNT;
@@ -140,12 +143,8 @@ module mister_sync #(parameter PRECOMPUTED_WINDOW = 0)
 	// line-aligned vertical sync phase while the other is displaced by
 	// half of the complete horizontal period. Keep the internal CRTC
 	// raster, HCOMP, VCOMP and VRAM timing on full-line boundaries.
-	wire [11:0] hphase =
-		({4'd0, HUCOUNT} << 3) + {9'd0, dotpu_cnt};
-	wire [11:0] hperiod =
-		({3'd0, htotal_m} + 12'd1) << 3;
-	wire [11:0] hhalf = hperiod >> 1;
-	wire        second_half = hphase >= hhalf;
+	assign hchar    = HUCOUNT;
+	assign line_end = (HUCOUNT >= htotal_m) && &dotpu_cnt;
 
 	wire vsync_field0 = VCOUNT <= vsynl;
 	wire vsync_field1 =

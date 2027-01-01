@@ -17,5 +17,7 @@ set_global_assignment -name VHDL_FILE          [file join $::quartus(qip_path) v
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) x68k_video_cdc.sv ]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) x68k_video_window.sv ]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) x68k_native_crtc.sv ]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) x68k_video_width.sv ]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) crt_pos.sv ]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) x68k_video_clock.sv ]
 set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) pll_native.v ]

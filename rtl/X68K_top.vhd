@@ -20,6 +20,9 @@ port(
     scanclk :in std_logic;
     scan_ready :in std_logic;
     scan_mode :in std_logic_vector(3 downto 0);
+    scan_width :in std_logic_vector(3 downto 0) := "0000";
+    scan_ratio :in std_logic_vector(18 downto 0) := (others=>'0');
+    pVideoRatio :out std_logic_vector(18 downto 0);
     scan_reset_out :out std_logic;
 	fdcclk	:in std_logic;
 	sndclk	:in std_logic;
@@ -1365,6 +1368,9 @@ component x68k_native_crtc
 port(
     config_clk, pclk, scan_ready :in std_logic;
     active_mode :in std_logic_vector(3 downto 0);
+    width :in std_logic_vector(3 downto 0);
+    active_ratio :in std_logic_vector(18 downto 0);
+    pix_ratio :out std_logic_vector(18 downto 0);
     scan_LRAMSEL, render_hblank, render_vblank, render_reset_n, scan_reset_n :out std_logic;
 	LRAMSEL		:out std_logic;
 	LRAMADR		:out std_logic_vector(9 downto 0);
@@ -3507,6 +3513,7 @@ begin
 	port map(
         config_clk =>sysclk, pclk =>scanclk, scan_ready =>scan_ready,
         active_mode =>scan_mode, scan_LRAMSEL =>scan_lsel,
+        width =>scan_width, active_ratio =>scan_ratio, pix_ratio =>pVideoRatio,
         render_hblank =>render_hb, render_vblank =>render_vb,
         render_reset_n =>render_rstn, scan_reset_n =>scan_rstn,
 		LRAMSEL     =>LRAMSEL,

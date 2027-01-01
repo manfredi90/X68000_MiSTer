@@ -3,6 +3,9 @@ module x68k_native_crtc
 	input               gclk,
     input               config_clk, pclk, scan_ready,
     input [3:0]         active_mode,
+    input signed [3:0]  width,
+    input [18:0]        active_ratio,
+    output [18:0]       pix_ratio,
     output              scan_LRAMSEL,
     output              render_hblank, render_vblank, render_reset_n,
     output              scan_reset_n,
@@ -86,13 +89,23 @@ module x68k_native_crtc
         .clk(config_clk), .reset_n(rstn),
         .config_in({HMODE, VMODE, HRL, hfreq, htotal, hsynl, hvbgn, hvend, vtotal, vsynl, vvbgn, vvend, hadj, rintl}),
         .config_out(prepared_config), .window_out(prepared_window), .valid(prepared_valid));
-    x68k_video_snapshot #(.WIDTH(148)) config_cdc (
-        .src_clk(config_clk), .dst_clk(pclk), .reset_n(rstn && prepared_valid),
-        .in_data({prepared_config, prepared_window}),
-        .out_data({c_HMODE, c_VMODE, c_HRL, c_hfreq, c_htotal, c_hsynl, c_hvbgn, c_hvend, c_vtotal, c_vsynl, c_vvbgn, c_vvend, c_hadj, c_rintl, c_window}), .valid(cfg_valid));
+    wire [95:0] sized_config;
+    wire [51:0] sized_window;
+    wire [62:0] raster, c_raster;
+    wire [18:0] c_ratio;
+    wire sized_valid;
+    x68k_video_width width_calc (
+        .clk(config_clk), .reset_n(prepared_valid), .width(width),
+        .config_in(prepared_config), .window_in(prepared_window),
+        .config_out(sized_config), .window_out(sized_window),
+        .raster(raster), .ratio(pix_ratio), .valid(sized_valid));
+    x68k_video_snapshot #(.WIDTH(230)) config_cdc (
+        .src_clk(config_clk), .dst_clk(pclk), .reset_n(rstn && sized_valid),
+        .in_data({sized_config, sized_window, raster, pix_ratio}),
+        .out_data({c_HMODE, c_VMODE, c_HRL, c_hfreq, c_htotal, c_hsynl, c_hvbgn, c_hvend, c_vtotal, c_vsynl, c_vvbgn, c_vvend, c_hadj, c_rintl, c_window, c_raster, c_ratio}), .valid(cfg_valid));
     wire c_hf = c_hfreq;
     wire [3:0] c_mode = {c_HRL, c_hf, c_HMODE};
-    wire scan_ok = rstn && scan_ready && cfg_valid && (c_mode == active_mode);
+    wire scan_ok = rstn && scan_ready && cfg_valid && (c_mode == active_mode) && (c_ratio == active_ratio);
     (* altera_attribute = "-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS", preserve *) reg [2:0] scan_reset;
     always @(posedge pclk or negedge scan_ok)
         if (!scan_ok) scan_reset <= 0;
@@ -113,6 +126,13 @@ module x68k_native_crtc
         else if (count == divisor - 1'b1) count <= 0;
         else count <= count + 1'b1;
 
+    wire raster_ce, line_end, second_half;
+    wire [7:0] hchar;
+    x68k_raster_ce raster_step (
+        .clk(pclk), .reset_n(scan_reset_n), .pix_ce(pix_ce), .mid_ce(count == 1),
+        .raster(c_raster), .hchar(hchar), .line_end(line_end),
+        .ce(raster_ce), .second_half(second_half));
+
     wire line_event, frame_event;
     wire timing_f1;
     mister_sync #(.PRECOMPUTED_WINDOW(1)) timing (
@@ -132,12 +152,13 @@ module x68k_native_crtc
         .vvend(c_vvend),
         .hadj(c_hadj),
         .rintl(c_rintl),
-        .v60hz(1'b0), .ext_pix_en(1'b1), .ext_pix_ce(pix_ce),
+        .v60hz(1'b0), .ext_pix_en(1'b1), .ext_pix_ce(raster_ce),
         .LRAMSEL(scan_LRAMSEL), .LRAMADR(LRAMADR),
         .RFOUT(RFOUT), .GFOUT(GFOUT), .BFOUT(BFOUT),
         .HSYNC(HSYNC), .VSYNC(VSYNC), .HRTC(HRTC), .VRTC(VRTC),
         .HRTC_b(HRTC_b), .VRTC_b(VRTC_b), .VIDEN(VIDEN),
-        .HCOMP(line_event), .VPSTART(frame_event), .f1(timing_f1));
+        .HCOMP(line_event), .VPSTART(frame_event), .f1(timing_f1),
+        .hchar(hchar), .line_end(line_end), .second_half(second_half));
 
     wire interlaced = VMODE[0] && !hfreq;
     assign pix_mode = {HRL, hfreq, HMODE};
