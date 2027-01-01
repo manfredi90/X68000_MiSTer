@@ -1,17 +1,28 @@
-# Compile the core with Quartus 17.0 Lite (the image used by MiSTer-unstable-nightlies) with
-# several fitter seeds in parallel: when the device is nearly full the timing result depends on
-# the placement. The pick job keeps the seed with the best timing as the X68000_CRT_sd
-# artifact. Nothing is published.
+# Quartus 17.0 Lite, several fitter seeds in parallel; pick keeps the one with the best timing, sim
+# tests the video timing. Called by sync.yml, it then publishes the core in releases/.
 name: build
 
 on:
   push:
+    paths-ignore: ['**.md', 'releases/**', '.github/workflows/release.yml', '.github/workflows/sync.yml', '.github/*.sh', '.github/*.py']
   workflow_dispatch:
     inputs:
       seeds:
         description: 'Fitter seeds, as a JSON list'
         required: false
         default: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: true
+      seeds:
+        type: string
+        required: false
+        default: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Fitter seed
         run: |
@@ -103,6 +114,7 @@ jobs:
           wait_for build.rc
           grep -A12 "Setup Summary" output_files/X68000.sta.rpt 2>/dev/null |
             grep -E "^; [^;]+; -?[0-9]" | sed 's/^/::notice::setup slack: /' || true
+          awk -F' : ' '/^Type/ {t = $2} /^Slack/ && t ~ /Hold/ && $2 < 0.05 {print "::notice::hold slack " $2 ": " t}' output_files/X68000.sta.summary || true
           grep -q "Timing requirements not met" output_files/X68000.sta.rpt 2>/dev/null &&
             echo "::warning::Timing requirements not met" || true
           status timing "$(grep -A12 "Setup Summary" output_files/X68000.sta.rpt 2>/dev/null | grep -E "^; [^;]+; -?[0-9]" | head -4 | tr -s ' ' | tr '\n' ' ')"
@@ -187,6 +199,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       desc: ${{ steps.best.outputs.desc }}
+      met: ${{ steps.best.outputs.met }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -208,6 +221,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::notice::kept seed $best: $(awk -v b=$best '$1 == b {print "setup " $2 ", hold " $3 ", TNS " $4}' all.txt)"
           echo "seed=$best" >> "$GITHUB_OUTPUT"
+          echo "met=$(awk -v b=$best '$1 == b {print ($2 >= 0) ? "true" : "false"}' all.txt)" >> "$GITHUB_OUTPUT"
           echo "desc=seed $(awk -v b=$best '$1 == b {print $1 ": setup " $2 " hold " $3 " TNS " $4}' all.txt)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
@@ -226,5 +240,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/${{ github.sha }}" -f state=success -f context="quartus/best" \
+          gh api "repos/$GITHUB_REPOSITORY/statuses/${{ inputs.ref || github.sha }}" -f state=success -f context="quartus/best" \
             -f description="${{ steps.best.outputs.desc }}" > /dev/null || true
+
+  sim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q verilator
+      - run: sh sim/crt/run.sh
+      - run: sh sim/crt/run.sh pos +corto
+
+  release:
+    needs: [pick, sim]
+    if: ${{ !cancelled() && inputs.release && needs.pick.result == 'success' && needs.sim.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Timing
+        run: |
+          [ "${{ needs.pick.outputs.met }}" = true ] || { echo "::error::timing not met, not published: ${{ needs.pick.outputs.desc }}"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          ref: crt-adjust
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: X68000_CRT_sd
+          path: sd
+
+      - run: bash .github/publish.sh "${{ inputs.ref }}" "${{ needs.pick.outputs.desc }}"

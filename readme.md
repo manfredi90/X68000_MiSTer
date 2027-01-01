@@ -1,33 +1,48 @@
-# [Sharp X68000](https://en.wikipedia.org/wiki/X68000) for [MiSTer Platform](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
+# X68000 CRT for [MiSTer](https://github.com/MiSTer-devel/Main_MiSTer/wiki)
 
-This is the port of the [Sharp X68000](http://fpga8801.seesaa.net/category/24786679-1.html) core by Puu-san.
+The [official Sharp X68000 core](https://github.com/MiSTer-devel/X68000_MiSTer) with **CRT Adjust**:
+the width and the position of the picture on a CRT can be set from the OSD menu, in every video mode
+(15, 24 and 31 kHz).
 
-## Work in progress...
+> **Unofficial and AI-assisted.** This project was made with the help of AI. The code was written
+> together with Claude. Please do not report its problems to the official core.
 
-### CPU Speed
-* Normal (10Mhz)
-* Turbo (20Mhz~)
+## CRT Adjust
 
-### Supported storage
-* FDD *.d88, *.dim, *.hdm and *.xdf images are supported
-* SASI HDD *.hdf images
+| Option | 15 kHz modes | 24 and 31 kHz modes |
+|---|---|---|
+| **H Width** | -12 to +7 (73% to about 105%) | -8 to +7 (89% to about 112%) |
+| **H Position** | -8 to +7 | -8 to +7 |
+| **V Position** | -8 to +7 | -8 to +7 |
 
-### Supported Controller Types - [Check here for a game compatibility list](controllers.md)
-* 2-button controller (Standard)
-* 2-button controller with turbo (SNES buttons B-Y-L and A-X-R for faster repeats)
-* 3-button Megadrive
-* 6-button Magical (included with Garou Densetsu 2)
-* 6-button Capcom (adapter included with some Street Fighter 2 games)
-* Double D-pad (Libble Rabble/Crazy Clinber)
-* CyberStick/XE-1AP
+The 15 kHz modes have their own settings. With everything at 0 the video is the same as in the
+official core.
 
-### Additional info
-- Supported MT32-pi over USER I/O port.
+* **Width** changes the pixel clock and the number of pixels in the blanking together. The horizontal
+  and vertical frequencies stay the same, and so does the picture on HDMI: no scaling and no blur. At
+  each step the monitor may lose the signal for a moment.
+* How much wider the picture can get depends on the blanking of the video mode: when there is no
+  more room, it stops growing. With *60fps* the picture stops getting narrower at -4.
+* **Position** moves the syncs, never into the picture.
+* It works on the native video output: it does nothing with `vga_scaler=1`.
 
-### Installation
-Copy *.rbf to SD card. Copy boot.rom and boot3.vhd to Games/X68000 folder.
-You can use BLANK_disk_X68000.D88 if you need to make a new FDD image (or for saves).
+## Installation
 
-### Keyboard Layouts
-There is an OSD option to choose different keyboard layouts.
-Each layout are described on this excel sheet [Keyboard Layouts Excel Sheet](Doc/keymap.xlsx) from Puu-San, there is also this PDF file [Keyboard Layouts PDF](Doc/keymap.pdf) from Tonton that you can deployed on your MiSTer at this directory /media/fat/docs/X68000. You could opened this PDF on the core by selecting System -> Help on the OSD.
+Copy `X68000_CRT_*.rbf` from [releases](releases) to the `_Computer` folder of the SD card, or let the
+MiSTer Downloader install it and keep it up to date with my
+[MiSTer_db](https://github.com/manfredi90/MiSTer_db). It can stay side by side with the official core
+and uses the same `games/X68000` folder.
+
+For everything else, `boot.rom` included, see the
+[official core](https://github.com/MiSTer-devel/X68000_MiSTer).
+
+## Updates
+
+Every night the changes of the official core are merged here. When they change the core, a new version
+is built, its video timing is checked in simulation ([sim/crt](sim/crt)) and it is published.
+
+## Credits
+
+Puu-san, author of the X68000 core, and all the contributors of the
+[MiSTer version](https://github.com/MiSTer-devel/X68000_MiSTer). The licenses are the ones of the
+official core.
