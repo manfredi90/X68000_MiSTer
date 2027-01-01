@@ -1,278 +1,43 @@
-# Quartus 17.0 Lite, several fitter seeds in parallel; pick keeps the one with the best timing, sim
-# tests the video timing. Called by sync.yml, it then publishes the core in releases/.
-name: build
-
+# Where the hold violations come from: this core against the official one, with the worst paths.
+name: hold
 on:
   push:
-    paths-ignore: ['**.md', 'releases/**', '.github/workflows/release.yml', '.github/workflows/sync.yml', '.github/*.sh', '.github/*.py']
-  workflow_dispatch:
-    inputs:
-      seeds:
-        description: 'Fitter seeds, as a JSON list'
-        required: false
-        default: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
-  workflow_call:
-    inputs:
-      ref:
-        type: string
-        required: true
-      seeds:
-        type: string
-        required: false
-        default: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
-      release:
-        type: boolean
-        default: false
-
 permissions:
   contents: read
-  statuses: write   # stage results as commit statuses, readable while the build runs
-
-# a newer push on the same branch makes the running builds useless
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  build:
-    name: build (seed ${{ matrix.seed }})
+  hold:
+    name: ${{ matrix.core }} (seed ${{ matrix.seed }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 355
-    # a seed whose fit fails (e.g. "Can't fit design in device") does not fail the run: the pick
-    # keeps the best of the others, and fails itself only when no seed is usable
-    continue-on-error: true
-    env:
-      QUARTUS_LIMIT: 150   # minutes
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
-        seed: ${{ fromJSON(inputs.seeds || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
+        core: [crt, official]
+        seed: [1, 3, 4, 6, 8]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
-
-      - name: Fitter seed
+          ref: ${{ matrix.core == 'crt' && 'crt-adjust' || 'master' }}
+      - run: sed -i 's/^set_global_assignment -name SEED .*/set_global_assignment -name SEED ${{ matrix.seed }}/' X68000.qsf
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Quartus
         run: |
-          sed -i 's/^set_global_assignment -name SEED .*/set_global_assignment -name SEED ${{ matrix.seed }}/' X68000.qsf
-          grep -n "name SEED" X68000.qsf
-
-      - name: Free disk space for the Quartus image
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
-      - name: Status helper
-        run: |
-          cat > "$RUNNER_TEMP/status.sh" <<'EOS'
-          status() { gh api "repos/$GITHUB_REPOSITORY/statuses/$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" -f state=success -f context="quartus/seed${{ matrix.seed }}/$1" \
-            -f description="$(echo "$2" | cut -c1-139)" > /dev/null || true; }
-          # wait for a file Quartus writes; a fit still running after QUARTUS_LIMIT minutes is
-          # stopped (as failed): on a nearly full device a seed can go on routing for hours,
-          # and the pick waits for every seed
-          wait_for() {
-            until [ -f "$1" ] || [ -f build.rc ]; do
-              if [ $(( $(date +%s) - $(cat quartus.start) )) -gt $(( QUARTUS_LIMIT * 60 )) ]; then
-                echo "::error::Quartus stopped after $QUARTUS_LIMIT minutes"
-                docker kill quartus > /dev/null; echo 124 > build.rc
-              fi
-              sleep 20
-            done
+          cat > hold.tcl <<'EOS'
+          project_open X68000
+          create_timing_netlist
+          read_sdc
+          foreach_in_collection op [get_available_operating_conditions] {
+            set_operating_conditions $op
+            update_timing_netlist
+            puts "PATHS [get_operating_conditions_info $op -display_name]"
+            foreach_in_collection p [get_timing_paths -hold -npaths 12] {
+              puts "PATH [get_path_info $p -slack] | [get_node_info -name [get_path_info $p -from]] | [get_node_info -name [get_path_info $p -to]] | [get_clock_info -name [get_path_info $p -from_clock]] | skew [get_path_info $p -clock_skew]"
+            }
           }
+          project_close
           EOS
-          echo "BASH_ENV=$RUNNER_TEMP/status.sh" >> "$GITHUB_ENV"
-          echo "GH_TOKEN=${{ github.token }}" >> "$GITHUB_ENV"
-
-      # Quartus runs in the background; the next steps wait for each stage and put its
-      # results on the run page as annotations, so they show up while the build goes on
-      - name: Start Quartus
-        run: |
-          date +%s > quartus.start
-          docker run -d --name quartus -v "$PWD":/build -w /build theypsilon/quartus-lite-c5:17.0.2.docker0 \
-            sh -c '/opt/intelFPGA_lite/quartus/bin/quartus_sh --flow compile X68000.qpf > build.log 2>&1; echo $? > build.rc'
-
-      - name: Synthesis
-        shell: bash
-        run: |
-          wait_for output_files/X68000.map.summary
-          sleep 5
-          grep -E "Total logic elements|Total registers|Total block memory bits|Total RAM Blocks" \
-            output_files/X68000.map.summary 2>/dev/null | sed 's/^/::notice::synthesis: /' || true
-          status synthesis "$(grep -E "Logic utilization|Total registers" output_files/X68000.map.summary 2>/dev/null | sed 's/^ *//; s/ *: */ /' | tr '\n' ';')"
-          [ ! -f build.rc ] || [ "$(cat build.rc)" = 0 ] || [ -f output_files/X68000.fit.summary ] || exit 1
-
-      - name: Fitter
-        shell: bash
-        run: |
-          wait_for output_files/X68000.fit.summary
-          sleep 5
-          grep -E "Logic utilization|Total registers|Total block memory bits|Total RAM Blocks|Total DSP" \
-            output_files/X68000.fit.summary 2>/dev/null | sed 's/^/::notice::fit: /' || true
-          status fitter "$(grep -E "Logic utilization|Total registers|Total RAM Blocks" output_files/X68000.fit.summary 2>/dev/null | sed 's/^ *//; s/ *: */ /' | tr '\n' ';')"
-
-      - name: Timing and result
-        shell: bash
-        run: |
-          wait_for build.rc
-          grep -A12 "Setup Summary" output_files/X68000.sta.rpt 2>/dev/null |
-            grep -E "^; [^;]+; -?[0-9]" | sed 's/^/::notice::setup slack: /' || true
-          awk -F' : ' '/^Type/ {t = $2} /^Slack/ && t ~ /Hold/ && $2 < 0.05 {print "::notice::hold slack " $2 ": " t}' output_files/X68000.sta.summary || true
-          grep -q "Timing requirements not met" output_files/X68000.sta.rpt 2>/dev/null &&
-            echo "::warning::Timing requirements not met" || true
-          status timing "$(grep -A12 "Setup Summary" output_files/X68000.sta.rpt 2>/dev/null | grep -E "^; [^;]+; -?[0-9]" | head -4 | tr -s ' ' | tr '\n' ' ')"
-          # worst setup and hold slack over all clocks, setup TNS summed over all clocks
-          setup=$(grep -oE "Worst-case setup slack is -?[0-9.]+" build.log | awk '{print $NF}' | sort -g | head -1)
-          hold=$(grep -oE "Worst-case hold slack is -?[0-9.]+" build.log | awk '{print $NF}' | sort -g | head -1)
-          tns=$(awk '/^Type/ {s = ($3 == "Setup")} /^TNS/ && s {t += $3} END {printf "%.3f", t}' output_files/X68000.sta.summary)
-          mkdir -p timing && echo "${{ matrix.seed }} ${setup:-nan} ${hold:-nan} $tns" > timing/seed${{ matrix.seed }}.txt
-          cat timing/seed${{ matrix.seed }}.txt
-          exit $(cat build.rc)
-
-      # errors and the end of the log on the run page
-      - name: Log
-        if: always()
-        shell: bash
-        run: |
-          grep -E "^Error( \(|:)" build.log | head -20 | sed 's/^/::error::/' || true
-          echo "::notice title=errors and critical warnings::$(grep -iE "error|critical warning" build.log | grep -v "0 errors" | head -40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          echo "::notice title=end of log::$(tail -40 build.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          cat output_files/X68000.fit.summary 2>/dev/null || true
-
-      - name: SD card package
-        run: |
-          mkdir -p sd/_Computer
-          cp output_files/X68000.rbf sd/_Computer/X68000_CRT_$(date +%Y%m%d).rbf
-
-      # the artifact service fails now and then: one more try after a pause
-      - uses: actions/upload-artifact@v4
-        id: up1
-        continue-on-error: true
-        with:
-          name: X68000_CRT_sd_seed${{ matrix.seed }}
-          path: sd/
-          include-hidden-files: true
-          retention-days: 5
-
-      - if: steps.up1.outcome == 'failure'
-        run: sleep 30
-
-      - uses: actions/upload-artifact@v4
-        if: steps.up1.outcome == 'failure'
-        with:
-          name: X68000_CRT_sd_seed${{ matrix.seed }}
-          path: sd/
-          include-hidden-files: true
-          retention-days: 5
-          overwrite: true
-
-      # uploaded after the package, so that every seed in the pick has one (with one more try too)
-      - uses: actions/upload-artifact@v4
-        id: up2
-        continue-on-error: true
-        with:
-          name: timing_seed${{ matrix.seed }}
-          path: timing/
-          retention-days: 5
-
-      - if: steps.up2.outcome == 'failure'
-        run: sleep 30
-
-      - uses: actions/upload-artifact@v4
-        if: steps.up2.outcome == 'failure'
-        with:
-          name: timing_seed${{ matrix.seed }}
-          path: timing/
-          retention-days: 5
-          overwrite: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: reports_seed${{ matrix.seed }}
-          path: |
-            output_files/*.summary
-            output_files/X68000.sta.rpt
-            build.log
-
-  # the seed with hold met and the best worst-case setup slack (then the smallest TNS)
-  pick:
-    needs: build
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    outputs:
-      desc: ${{ steps.best.outputs.desc }}
-      met: ${{ steps.best.outputs.met }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: timing_seed*
-          merge-multiple: true
-          path: timing
-
-      - name: Best seed
-        id: best
-        shell: bash
-        run: |
-          cat timing/*.txt | sort -n > all.txt
-          best=$(awk '$2 != "nan" && $3 != "nan" && $3 >= 0' all.txt | sort -k2,2gr -k4,4gr | head -1 | cut -d' ' -f1)
-          [ -n "$best" ] || { echo "::error::no seed with hold timing met"; exit 1; }
-          {
-            echo "| seed | worst setup | worst hold | setup TNS |"
-            echo "|---|---|---|---|"
-            awk -v b=$best '{m = ($1 == b) ? " **(kept)**" : ""; print "| " $1 m " | " $2 " | " $3 " | " $4 " |"}' all.txt
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "::notice::kept seed $best: $(awk -v b=$best '$1 == b {print "setup " $2 ", hold " $3 ", TNS " $4}' all.txt)"
-          echo "seed=$best" >> "$GITHUB_OUTPUT"
-          echo "met=$(awk -v b=$best '$1 == b {print ($2 >= 0) ? "true" : "false"}' all.txt)" >> "$GITHUB_OUTPUT"
-          echo "desc=seed $(awk -v b=$best '$1 == b {print $1 ": setup " $2 " hold " $3 " TNS " $4}' all.txt)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: X68000_CRT_sd_seed${{ steps.best.outputs.seed }}
-          path: sd
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: X68000_CRT_sd
-          path: sd/
-          include-hidden-files: true
-          overwrite: true   # a re-run of the failed seeds runs the pick again
-
-      - name: Status
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/statuses/${{ inputs.ref || github.sha }}" -f state=success -f context="quartus/best" \
-            -f description="${{ steps.best.outputs.desc }}" > /dev/null || true
-
-  sim:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.sha }}
-      - run: sudo apt-get update -q && sudo apt-get install -y -q verilator
-      - run: sh sim/crt/run.sh
-      - run: sh sim/crt/run.sh pos +corto
-
-  release:
-    needs: [pick, sim]
-    if: ${{ !cancelled() && inputs.release && needs.pick.result == 'success' && needs.sim.result == 'success' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: Timing
-        run: |
-          [ "${{ needs.pick.outputs.met }}" = true ] || { echo "::error::timing not met, not published: ${{ needs.pick.outputs.desc }}"; exit 1; }
-
-      - uses: actions/checkout@v4
-        with:
-          ref: crt-adjust
-          fetch-depth: 0
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: X68000_CRT_sd
-          path: sd
-
-      - run: bash .github/publish.sh "${{ inputs.ref }}" "${{ needs.pick.outputs.desc }}"
+          docker run --rm -v "$PWD":/build -w /build theypsilon/quartus-lite-c5:17.0.2.docker0 sh -c \
+            '/opt/intelFPGA_lite/quartus/bin/quartus_sh --flow compile X68000.qpf > build.log 2>&1; /opt/intelFPGA_lite/quartus/bin/quartus_sta -t hold.tcl > hold.log 2>&1' || true
+          awk -F' : ' '/^Type/ {t = $2} /^Slack/ && $2 < 0.05 {print "SLACK " $2 ": " t}' output_files/X68000.sta.summary
+          grep "Logic utilization" output_files/X68000.fit.summary
+          grep -E "^PATH|^Error" hold.log || tail -30 hold.log
