@@ -1,4 +1,4 @@
- int which, seed; 
+ int which, seed, vmin=-8; 
  initial begin void'($value$plusargs("c=%d",which)); w=0;
   case(which)
    0: cfg("768x512 31k",2,1,0,1,'h89,'h0E,'h1C,'h7C,'h237,5,'h28,'h228);
@@ -17,9 +17,9 @@
    13: begin void'($value$plusargs("s=%d",seed)); void'($urandom(seed)); r0=40+$urandom_range(110); r1=1+$urandom_range(r0/8); r2=$urandom_range(r0/3); r3=r2+r0/3+$urandom_range(r0/3); hd=$urandom; hrl=$urandom; hf=$urandom; cfg($sformatf("casuali %0d: %0d %0d %0d %0d",seed,r0,r1,r2,r3),hd,$urandom,hrl,hf,r0,r1,r2,r3,47,2,8,40); end
   endcase
   // casuali
-  if($test$plusargs("corto")) begin r4=47; r5=2; r6=8; r7=40; end
+  if($test$plusargs("corto")) begin r4=47; r5=2; r6=8; r7=40; vmin=-3; end
   v60=(which==9); repeat(10) @(posedge c40); rst=1; clr; m(0);
-  if($test$plusargs("pos")) begin p(0,7,7); p(0,-8,-8); p(-8,0,0); p(-8,7,2); p(3,3,-3); p(7,0,0); p(7,7,7); end
+  if($test$plusargs("pos")) begin p(0,7,7); p(0,-8,vmin); p(-8,0,0); p(-8,7,2); p(3,3,-3); p(7,0,0); p(7,7,7); p(7,-8,vmin); p(-8,-8,0); p(4,-5,1); end
   else if(which==13) begin m(-8); m(-3); m(4); m(7); end
   else all(which==9?-4:-8,7,1);
   $display("ERRORI %0d",errs); $finish; end

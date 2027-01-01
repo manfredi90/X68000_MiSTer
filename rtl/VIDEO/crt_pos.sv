@@ -3,12 +3,13 @@
 // Line, frame and front porch are measured on the signals themselves, so there is nothing
 // to set per core or per video mode. The syncs come out as they went in, moved by a fixed
 // time: later moves the picture left/up, earlier (that is later, by one line or frame less
-// the shift) moves it right/down. Width and refresh do not change. The shift to the right
-// and down ends where the front porch ends: a sync never falls inside the picture. With
+// the shift) moves it right/down. Width and refresh do not change. The shift ends where
+// the porch ends, on the left and on the right, and downwards: a sync never falls inside the picture. With
 // both positions at 0 the syncs go straight through.
 //
 // The vertical sync is counted in half lines, enough for the two fields of an interlaced
-// picture; the horizontal one in clocks.
+// picture; the next one is expected after the time of two fields ago, as the fields can have
+// different lengths. The horizontal sync is counted in clocks.
 
 module crt_pos
 #(
@@ -31,10 +32,10 @@ module crt_pos
 
 
 
-// horizontal: line, sync and front porch in clocks
-reg         hs_d, hbl_d, hfp_run;
+// horizontal: line, sync and porches in clocks
+reg         hs_d, hbl_d, hfp_run, hbp_run;
 reg  [12:0] hcnt, hper;
-reg   [8:0] hwid, hfp_cnt, hfp;
+reg   [8:0] hwid, hfp_cnt, hfp, hbp_cnt, hbp;
 wire        hs_rise = ~hs_d & hs_in;
 
 always @(posedge clk) begin
@@ -48,15 +49,20 @@ always @(posedge clk) begin
 	if(~&hfp_cnt) hfp_cnt <= hfp_cnt + 1'd1;
 	if(hbl & ~hbl_d) begin hfp_cnt <= 1; hfp_run <= 1; end
 	if(hs_rise & hfp_run) begin hfp <= hfp_cnt; hfp_run <= 0; end
+
+	if(~&hbp_cnt) hbp_cnt <= hbp_cnt + 1'd1;
+	if(hs_d & ~hs_in) begin hbp_cnt <= 1; hbp_run <= 1; end
+	if(~hbl & hbl_d & hbp_run) begin hbp <= hbp_cnt; hbp_run <= 0; end
 end
 
 wire signed [9:0] hs_want = hpos * $signed(7'(HSTEP));
 wire signed [9:0] hs_max  = $signed({1'b0, hfp});
+wire signed [9:0] hs_min  = -$signed({1'b0, hbp});
 reg  signed [9:0] hsh;
 reg        [12:0] hdly;
 reg               hstart;
 always @(posedge clk) begin
-	hsh    <= ((hs_want > hs_max) ? hs_max : hs_want) + 10'sd3; // 3 clocks from a count to the output
+	hsh    <= ((hs_want > hs_max) ? hs_max : (hs_want < hs_min) ? hs_min : hs_want) + 10'sd3; // 3 clocks from a count to the output
 	hdly   <= (hsh[9] ? 13'd0 : hper) - 13'(hsh);
 	hstart <= (hcnt == hdly);
 end
@@ -73,7 +79,7 @@ end
 
 // vertical: half lines, looked at in the middle of each, away from the edges
 reg         tick, vs_q;
-reg  [11:0] vcnt, vper, vdly;
+reg  [11:0] vcnt, vper, vper_old, vdly;
 reg   [4:0] vwid, vleft;
 reg   [3:0] vfp_cnt;
 reg   [2:0] vfp, vfp_old;
@@ -88,6 +94,7 @@ always @(posedge clk) begin
 		vcnt <= vcnt + 1'd1;
 		if(~vs_q & vs_in) begin
 			vper    <= vcnt + 1'd1;
+			vper_old <= vper;
 			vcnt    <= 0;
 			vfp     <= vfp_cnt ? 3'((vfp_cnt - 1'd1) >> 1) : 3'd0;
 			vfp_old <= vfp;
@@ -98,7 +105,7 @@ always @(posedge clk) begin
 		else if(~&vfp_cnt) vfp_cnt <= vfp_cnt + 1'd1;
 	end
 
-	vdly <= (vsh[3] ? 12'd0 : vper) - {{7{vsh[3]}}, vsh, 1'b1};
+	vdly <= (vsh[3] ? 12'd0 : vper_old) - {{7{vsh[3]}}, vsh, 1'b1};
 	if(otick) begin
 		if(vcnt == vdly) begin vs_o <= 1; vleft <= vwid; end
 		else if(vleft) vleft <= vleft - 1'd1;

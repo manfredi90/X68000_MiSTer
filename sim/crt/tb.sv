@@ -25,6 +25,9 @@ module tb;
  wire HSo,VSo; crt_pos #(16) pos(.clk(pclk),.enable(1'b1),.hpos(hp),.vpos(vp),.hs_in(HS),.vs_in(VS),.hbl(HB),.vbl(VB),.hs_out(HSo),.vs_out(VSo));
  // misure sui pixel, all'uscita
  reg hd1=0,vd1=0,hb1=1,vb1=1; real tl,tf,ta0,ta1,thr; real lmin,lmax,fper,fper1,hsw,actL,cen,vph; int npx,pmin,pmax,nl,hcn,cf,bad; longint hash,hs_f; int frames=0; longint hashf; int nlf,hcf,cef,line_ce,lcmin,lcmax; real t0f,vphf[2];
+ // dal vsync alla prima riga visibile, per ogni semiquadro
+ real tv[2], tv0[2], dv0, dv1; reg fld=0, seen=0; real tvs;
+ always @(posedge pclk) if(CE) begin if(VSo&~vd1) begin tvs=$realtime; seen=0; end else if(~HB&~VB&~seen) begin seen=1; tv[dut.timing_f1]=$realtime-tvs; end end
  always @(posedge c80) if(hc) begin hcn<=hcn+1; if(vps) begin hcf<=hcn; hcn<=1; end end
  always @(posedge pclk) if(CE) begin
   hd1<=HSo; vd1<=VSo; hb1<=HB; vb1<=VB; line_ce++;
@@ -38,7 +41,7 @@ module tb;
  task waitf(int n); int f0; real t0; begin f0=frames; t0=$realtime; while(frames<f0+n && $realtime-t0<6.0e10*n) @(posedge c50); if(frames<f0+n) begin $display("FERMO: nessun quadro"); errs++; end end endtask
  real L0,F0,S0,A0,C0,V0a,V0b; int P0,P1,B0,N0,H0,T0; longint Q0; string nm; real k; int clamp;
  task m(int ww); string r; begin w=ww; repeat(3) waitf(1); waitf(4); clr; waitf(3); r="";
-  if(ww==0) begin L0=(lmin+lmax)/2; F0=(fper+fper1)/2; S0=hsw; A0=actL; C0=cen; P0=pmin; P1=pmax; B0=bad; N0=nlf; H0=hcf; Q0=hashf; T0=lcmin; V0a=vphf[0]<vphf[1]?vphf[0]:vphf[1]; V0b=vphf[0]<vphf[1]?vphf[1]:vphf[0]; end
+  if(ww==0) begin L0=(lmin+lmax)/2; F0=(fper+fper1)/2; S0=hsw; A0=actL; C0=cen; P0=pmin; P1=pmax; B0=bad; N0=nlf; H0=hcf; Q0=hashf; T0=lcmin; tv0[0]=tv[0]; tv0[1]=tv[1]; V0a=vphf[0]<vphf[1]?vphf[0]:vphf[1]; V0b=vphf[0]<vphf[1]?vphf[1]:vphf[0]; end
   if(lmax-lmin>50||lmin<L0-50||lmax>L0+50) r={r," RIGA"}; if((fper+fper1)/2<F0-2000||(fper+fper1)/2>F0+2000) r={r," QUADRO"};
   if(pmin!=P0||pmax!=P1) r={r," PIXEL"}; if(hashf!=Q0) r={r," CONTENUTO"}; if(hcf!=H0) r={r," HCOMP"}; if(lcmin!=lcmax) r={r," PIXEL-RIGA"};
   if(bad && !B0) r={r," SYNC-IN-IMMAGINE"};
@@ -53,8 +56,11 @@ module tb;
   if(pmin!=P0||pmax!=P1) r={r," PIXEL"}; if(hashf!=Q0) r={r," CONTENUTO"}; if(bad) r={r," SYNC-IN-IMMAGINE"}; if(lcmin!=lcmax) r={r," PIXEL-RIGA"};
   a=vphf[0]<vphf[1]?vphf[0]:vphf[1]; b=vphf[0]<vphf[1]?vphf[1]:vphf[0]; if(b>L0*0.9) begin b=a; a=0; end
   if(b-V0b>L0*0.004||V0b-b>L0*0.004||a-V0a>L0*0.004||V0a-a>L0*0.004) r={r,$sformatf(" FASE-VS %.2f %.2f (%.2f %.2f)",a/1e6,b/1e6,V0a/1e6,V0b/1e6)};
+  dv0=(tv[0]-tv0[0])/L0; dv1=(tv[1]-tv0[1])/L0; if(!vd[0]||hf) dv1=(tv[1]!=0&&tv0[1]!=0)?dv1:dv0;
+  if(dv0-dv1>0.02||dv1-dv0>0.02) r={r,$sformatf(" SEMIQUADRI %.2f %.2f",dv0,dv1)};
+  if(dv0>vv+0.2||(vv<=0&&dv0<vv-0.2)||(vv>0&&dv0<-0.2)) r={r,$sformatf(" POSIZIONE-V %.2f",dv0)};
   if(r!="") errs++;
-  $display("%-20s w%2d h%2d v%2d | %6.3f kHz %7.3f Hz | sync %4.2f us | immagine %6.2f%% larga, %5.2f us dal sync | vsync a %5.2f e %5.2f us%s",nm,ww,hh,vv,1e9/lmax,2e12/(fper+fper1),hsw/1e6,100.0*actL/A0,ta0/1e6,a/1e6,b/1e6,r==""?"  ok":{"  <<<",r}); end endtask
+  $display("%-20s w%2d h%2d v%2d | %6.3f kHz %7.3f Hz | sync %4.2f us | immagine %6.2f%% larga, %5.2f us dal sync | vsync a %5.2f e %5.2f us, spostato di %5.2f righe%s",nm,ww,hh,vv,1e9/lmax,2e12/(fper+fper1),hsw/1e6,100.0*actL/A0,ta0/1e6,a/1e6,b/1e6,dv0,r==""?"  ok":{"  <<<",r}); end endtask
  task all(int lo,hi,st); for(int i=lo;i<=hi;i+=st) if(i!=0) m(i); endtask
  `include "run.sv"
 endmodule
