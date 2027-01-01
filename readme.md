@@ -23,6 +23,8 @@ official core.
   each step the monitor may lose the signal for a moment.
 * How much wider the picture can get depends on the blanking of the video mode: when there is no
   more room, it stops growing. With *60fps* the picture stops getting narrower at -4.
+* A few games (such as *Cotton*) make 15 kHz with the clocks of the 31 kHz modes: they use the 15 kHz
+  settings, and their picture stops getting narrower at -4.
 * **Position** moves the syncs, never into the picture.
 * It works on the native video output: it does nothing with `vga_scaler=1`.
 

@@ -14,6 +14,7 @@
   10: cfg("384x256 15k HRL",0,0,1,0,'h2C,'h02,'h04,'h24,'h103,2,'h10,'h100);
    11: cfg("fuori bordo 15k",0,0,0,0,'h25,'h01,'h02,'h23,'h103,2,'h10,'h100);
    12: cfg("portico ant. zero",1,1,0,1,'h5B,'h09,'h17,'h57,'h237,5,'h28,'h228);
+   14: cfg("384x251 15k HF=1",0,0,1,1,'h43,'h04,'h08,'h38,'h103,2,'h06,'h101);
    13: begin void'($value$plusargs("s=%d",seed)); void'($urandom(seed)); r0=40+$urandom_range(110); r1=1+$urandom_range(r0/8); r2=$urandom_range(r0/3); r3=r2+r0/3+$urandom_range(r0/3); hd=$urandom; hrl=$urandom; hf=$urandom; cfg($sformatf("casuali %0d: %0d %0d %0d %0d",seed,r0,r1,r2,r3),hd,$urandom,hrl,hf,r0,r1,r2,r3,47,2,8,40); end
   endcase
   // casuali

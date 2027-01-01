@@ -157,7 +157,7 @@ wire clk_vid = clk_ram;
 wire pll_locked;
 wire clk_scan, scan_ready, scan_reset_n;
 wire [3:0] scan_mode;
-wire video_31k;
+wire video_31k, video_15k;
 wire [3:0] rt_mode;
 wire [19:0] rt_ratio, scan_ratio;
 
@@ -704,15 +704,17 @@ end
 wire [1:0] fddwait = status[48:47];
 wire [1:0] vid_mode = status[70:69];
 
-// 60fps already has a faster video clock: a narrower picture stops where it reaches 80 MHz
+// a narrower picture needs a faster video clock: it stops at 80 MHz, sooner with the 31 kHz clocks
+// and with 60fps, which is already faster
 // 15 kHz width: 0 to 7, then -12 to -1, which count double
 wire [4:0] crt_opt15 = status[106:102];
 wire signed [5:0] crt_hsize15 = (crt_opt15 < 8) ? {1'b0, crt_opt15} : (crt_opt15 < 20) ? {crt_opt15 - 5'd20, 1'b0} : 6'd0;
-wire signed [5:0] crt_hsize = video_31k ? {{2{status[93]}}, status[93:90]} : crt_hsize15;
-wire signed [3:0] crt_hpos  = video_31k ? status[97:94]  : status[85:82];
-wire signed [3:0] crt_vpos  = video_31k ? status[101:98] : status[89:86];
+wire signed [5:0] crt_hsize = video_15k ? crt_hsize15 : {{2{status[93]}}, status[93:90]};
+wire signed [3:0] crt_hpos  = video_15k ? status[85:82] : status[97:94];
+wire signed [3:0] crt_vpos  = video_15k ? status[89:86] : status[101:98];
 wire crt_60fps = status[33] & rt_mode[2] & ~&rt_mode[1:0];
-wire [5:0] crt_width = (crt_60fps && crt_hsize < -6'sd4) ? -6'sd4 : crt_hsize;
+wire signed [5:0] crt_hmin  = ~rt_mode[2] ? -6'sd24 : crt_60fps ? -6'sd4 : -6'sd8;
+wire [5:0] crt_width = (crt_hsize < crt_hmin) ? crt_hmin : crt_hsize;
 
 assign CLK_VIDEO = clk_scan;
 assign AUDIO_S = 1;
@@ -881,6 +883,7 @@ X68K_top X68K_top
 	.pVideoClk(ce_pix),
 	.pVideoF1(VGA_F1),
 	.pVideo31k(video_31k),
+	.pVideo15k(video_15k),
 	.pPixCe(1'b0),
 	.pPixExt(1'b0),
 	.pVideoMode(rt_mode),

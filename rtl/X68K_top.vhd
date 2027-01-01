@@ -140,6 +140,7 @@ port(
 	pVideoVS		:out std_logic;
 	pVideoF1        :buffer std_logic;
 	pVideo31k       :out std_logic;
+	pVideo15k       :out std_logic;
 	pPixCe          :in std_logic := '0';
 	pPixExt         :in std_logic := '0';
 	pVideoMode      :out std_logic_vector(3 downto 0);
@@ -1426,6 +1427,7 @@ port(
 	v60hz       :in std_logic;
 	f1          :out std_logic;
 	out_is_24khz :out std_logic;
+	out_is_15khz :out std_logic;
 	ext_pix_en  :in std_logic;
 	ext_pix_ce  :in std_logic;
 	pix_mode    :out std_logic_vector(3 downto 0);
@@ -3570,6 +3572,7 @@ begin
 		v60hz       =>vid_hz,
 		f1          =>pVideoF1,
 		out_is_24khz=>vid_is_24khz,
+		out_is_15khz=>pVideo15k,
 		ext_pix_en  =>pPixExt,
 		ext_pix_ce  =>pPixCe,
 		pix_mode    =>pVideoMode,

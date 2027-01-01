@@ -62,6 +62,7 @@ module x68k_native_crtc
 	output              f1,
 	output              vid_osc,
 	output              out_is_24khz,
+	output              out_is_15khz,
 	input               ext_pix_en,
 	input               ext_pix_ce,
 	output [3:0]        pix_mode,
@@ -193,6 +194,19 @@ module x68k_native_crtc
         ((HMODE == 1) && out_hfreq && HRL && htotal >= 80) ||
         ((HMODE == 0) && out_hfreq && !HRL && htotal >= 53) ||
         ((HMODE == 0) && out_hfreq && HRL && htotal >= 40 && htotal < 50);
+
+    // Some games make 15 kHz with the 31 kHz clocks and a longer line: what counts is the time of
+    // the line, here against 50 us
+    reg [7:0] long_line;
+    always @* case ({HRL, HMODE})
+        3'd0: long_line = 72;
+        3'd1: long_line = 144;
+        3'd4: long_line = 54;
+        3'd5: long_line = 108;
+        3'd3, 3'd7: long_line = 157;
+        default: long_line = 217;
+    endcase
+    assign out_is_15khz = !hfreq || htotal >= long_line;
 
     reg line_toggle;
     reg [1:0] line_payload;
