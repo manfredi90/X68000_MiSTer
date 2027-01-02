@@ -157,7 +157,7 @@ module mister_sync #(parameter PRECOMPUTED_WINDOW = 0)
 	// The undocumented HF=1/VD=11 mode initially exports FIELD only,
 	// allowing scaler detection without altering its VSYNC phase.
 	assign VSYNC =
-		(standard_interlaced && field) ? vsync_field1 : vsync_field0;
+		(standard_interlaced && ~field) ? vsync_field1 : vsync_field0;
 
 
 	wire [7:0] hactive_start = PRECOMPUTED_WINDOW ? window_config[51:44] :
